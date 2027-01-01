@@ -1,12 +1,18 @@
 =============================================================================
- PixProGrid — Temporary Screenshot Settings for Pixelmator Pro
+ PixProGrid 1.9.0 — Temporary Screenshot Settings for Pixelmator Pro
 =============================================================================
 
 PixProGrid is a small macOS utility that makes Pixelmator Pro's grid
 invisible without switching it off, so part of the canvas can be screen-
 grabbed cleanly while the tools that require a grid keep working. It is a
-floating panel with one switch: on applies the screenshot settings, off puts
-your own settings back.
+floating panel with two switches. "Hide grid lines" applies the screenshot
+settings; "Center grid lines" puts a gridline every 10%, so lines cross at the
+exact center of the canvas, with 2, 4, 6, 8 or 10 subdivisions from the pop-up
+beside it and the grid color from the color well below (Pixelmator Pro uses
+one color for gridlines and subdivisions; Use mine goes back to yours). Your
+checkerboard is left alone.
+Only one is on at a time, and off puts your own settings back. The rest of
+this file describes Hide grid lines unless it says otherwise.
 
 WHAT IT IS MOSTLY FOR. The common use is simply taking a screenshot of the
 artwork itself — grabbing what is on the canvas with no gridline segments
@@ -322,108 +328,8 @@ confirms your settings returned with no snapshot left behind.
 
 
 -----------------------------------------------------------------------------
- VERSION HISTORY
------------------------------------------------------------------------------
-
-v1.0.0  (2026-08-03)
-    Floating non-activating panel with a switch and a Cancel button.
-    Applies and
-    restores the six settings above across both Pixelmator Pro builds.
-    Snapshot written before any change, with restore on switch-off,
-    Cancel, close, quit, and on the next launch after an interrupted
-    session. Verified apply/restore round trips on Creator Studio 4.3
-    and Pixelmator Pro 3.8, plus a SIGKILL-and-relaunch recovery test.
-
-v1.1.0  (2026-08-03)
-    The panel reopens where it was last left rather than centred, and
-    Control-Option-Command-G flips the switch from any app. Application
-    icon built from gridImage.jpg.
-
-v1.1.1  (2026-08-03)
-    The Cancel button is relabelled Dismiss.
-
-v1.2.0  (2026-08-03)
-    Restore reliability. The Colors panel remembers whichever mode it was
-    last left in, and only RGB Sliders has a hex field; the mode switch
-    was given a fixed 0.5s to rebuild the pane, which was enough on the
-    first colour of a session and not on later ones. Restores therefore
-    failed partway through the colour step, left the snapshot in place,
-    and flipped the switch back on — Dismiss then retried and completed
-    the job, which is exactly how it looked from the outside. The switch
-    now waits for the hex field to appear instead of sleeping, every
-    write is read back and retried, and a failed restore says which
-    settings would not take. Also fixes the panel opening in the
-    bottom-left corner: setFrameAutosaveName_ reports whether the NAME
-    was accepted, not whether a saved position existed, so the centring
-    call never ran.
-
-v1.2.1  (2026-08-03)
-    The panel centres on the true middle of the usable screen. AppKit's
-    own center() sits a window about a quarter of the way down.
-
-v1.3.0  (2026-08-03)
-    The last of the fixed-timer races. Three places pressed a control and
-    waited a set interval instead of waiting for the result: the Settings
-    pane switch could hand back the previous pane's contents, and opening
-    a pop-up menu could read it before it was populated and then leave it
-    hanging open, breaking the next step. With Ruler Units set to Inches
-    this showed up as "did not accept: gridline units" — everything else
-    restored and the gridline units alone stayed on Percent. All three now
-    wait for the state they need, every setting is confirmed as it is
-    written rather than only at the end of the pass, and the status line
-    wraps to two lines so a failure message is no longer cut off.
-
-
------------------------------------------------------------------------------
-v1.3.1  (2026-08-05)
-    Re-signed with the renewed Apple Development certificate instead of the
-    self-signed one, selected by hash and timestamped. No code changes.
-
-
-v1.3.2  (2026-08-10)
-    The README ships inside the bundle (Contents/Resources) rather than being
-    read from outside the app, so the app carries its own documentation and
-    depends on no external path. Packaging only; no code changed.
-
-
-v1.3.3  (2026-09-13)
-    Documentation release; no change to the effect. Adds a HOW TO USE IT
-    section — numbered steps from selecting the layer, through every dialog
-    field and its units, to what the result group contains — and fills in a
-    version history that had stopped one release short of the shipping build.
-    The copy inside the bundle was refreshed with it, so the Read Me button
-    shows the same text.
-
-    Also: the README now says what the app is mostly for — screenshots of the
-    artwork itself, with no gridline segments across it and no checkerboard
-    behind the transparent areas — and why the grid cannot simply be switched
-    off instead. build.sh (v1.4.0) now signs every nested Mach-O before
-    sealing the bundle; signing only the bundle left py2app's inner binaries
-    as they arrived and Apple rejected the submission for them. The package's
-    own VERSION constant, still 1.3.1 while setup.py said 1.3.2, was
-    corrected.
-
-
-v1.4.0  (2026-09-13)
-    Checks for a newer release, from an Updates… button beside Dismiss. It asks GitHub for
-    the newest published tag and reports what it finds, offering the releases
-    page and the `brew upgrade` line — it never downloads or replaces itself,
-    because a running bundle cannot safely overwrite its own files. Versions are
-    compared as integers, so 3.10.0 counts as newer than 3.9.0 rather than
-    older.
-
-
------------------------------------------------------------------------------
  Copyright (c) 2026 Timothy McCoy. All rights reserved.
 
  Developed with the support of Claude (Anthropic) — design, code, and
- testing assistance for versions 1.0.0 through 1.3.1.
+ testing assistance.
 =============================================================================
-
-
-v1.4.4  (2026-09-30)  — current
-    The Updates… button only checks for a newer release and returns. Before,
-    closing its result alert quit the app and put the user's own settings back,
-    because the alert was the only window AppKit counted when the panel (a
-    utility panel) was not. Only Dismiss, the panel's close button, and turning
-    the switch off now end the screenshot settings.

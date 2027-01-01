@@ -1,4 +1,4 @@
-"""PixProGrid — a floating switch that hides Pixelmator Pro's grid — v1.6.0
+"""PixProGrid — switches that hide or center Pixelmator Pro's grid — v1.9.0
 
 Pixelmator Pro will not let some tools work with the grid switched off, so this
 does not switch it off. It sets the grid to one gridline every 100% with a
@@ -7,7 +7,14 @@ paints them light gray. At the same time it turns the checkerboard off and
 makes the transparency background light gray, so a screen grab of part of the
 canvas comes out clean.
 
-The switch goes back to the user's own settings when it is turned off, when
+A second switch centers the grid instead: one gridline every 10%, which puts
+a line through the exact middle of the canvas. Only one of the two is on at a
+time. The pop-up beside it picks the subdivisions (2 to 10, even numbers) and
+the color well below it picks the grid color, which Pixelmator Pro uses for
+gridlines and subdivisions alike. Both choices are remembered. Use mine goes
+back to the user's own color.
+
+A switch goes back to the user's own settings when it is turned off, when
 Dismiss is clicked, and when the app quits. The settings it replaces are written
 to disk first, so a crash or a force-quit does not strand them: the next launch
 finds the file and puts them back.
@@ -24,6 +31,9 @@ v1.2.0  writes are verified and retried, a failed restore keeps the switch
 v1.2.1  the panel centres on the true middle of the screen.
 v1.3.0  pane switches are waited for rather than timed, every setting is
         confirmed as it is written, and the status line wraps to two lines.
+v1.9.0  Adds the grid color well for Center grid lines.
+v1.8.0  Adds the subdivisions pop-up for Center grid lines.
+v1.7.0  Adds the Center grid lines switch.
 v1.6.0  A switch, the hotkey or Dismiss now does nothing unless Pixelmator Pro is
         the front app, because driving it while another app is in front
         corrupted settings. Dismiss still quits when no Pixelmator is open.
@@ -54,6 +64,10 @@ from AppKit import (
     NSBezelStyleRounded,
     NSButton,
     NSColor,
+    NSColorPanel,
+    NSColorSpace,
+    NSColorWell,
+    NSColor,
     NSEvent,
     NSEventMaskKeyDown,
     NSEventModifierFlagCommand,
@@ -65,6 +79,7 @@ from AppKit import (
     NSLineBreakByWordWrapping,
     NSMakeRect,
     NSPanel,
+    NSPopUpButton,
     NSScreen,
     NSSwitch,
     NSTextField,
@@ -73,7 +88,7 @@ from AppKit import (
     NSWindowStyleMaskTitled,
     NSWindowStyleMaskUtilityWindow,
 )
-from Foundation import NSObject, NSTimer
+from Foundation import NSObject, NSTimer, NSUserDefaults
 from PyObjCTools import AppHelper
 
 import pixpro_updates
@@ -99,13 +114,33 @@ HOTKEY_FLAGS = NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventM
 HOTKEY_MASK = HOTKEY_FLAGS | NSEventModifierFlagShift
 
 BLURB = (
-    "Sets Pixelmator Pro's grid to one line every 100% with one subdivision, "
-    "in light gray, and turns off the transparency checkerboard — the grid "
-    "stays on, so tools that need it keep working, but nothing is drawn over "
-    "the canvas.\n\n"
-    "Turning the switch off, clicking Dismiss, or quitting puts your own "
-    "settings back. ⌃⌥⌘G flips the switch from any app."
+    "Hide grid lines: one line every 100% in light gray, checkerboard off. "
+    "The grid stays on, so tools that need it keep working, but nothing is "
+    "drawn over the canvas.\n\n"
+    "Center grid lines: one line every 10%, so lines cross at the exact center, "
+    "with the subdivisions and grid color you pick.\n\n"
+    "Turning a switch off, clicking Dismiss, or quitting puts your own "
+    "settings back. ⌃⌥⌘G flips Hide grid lines from any app."
 )
+
+SUBDIVISIONS_KEY = "CenterSubdivisions"
+
+
+def saved_subdivisions():
+    value = NSUserDefaults.standardUserDefaults().integerForKey_(SUBDIVISIONS_KEY)
+    return value if value in state.SUBDIVISIONS else state.SUBDIVISIONS[0]
+
+
+COLOR_KEY = "CenterGridColor"
+
+
+def saved_color():
+    """The picked grid color as [r, g, b, a], or None for the user's own."""
+    value = NSUserDefaults.standardUserDefaults().arrayForKey_(COLOR_KEY)
+    return [float(v) for v in value] if value and len(value) == 4 else None
+
+
+SWITCHES = (("hide", "Hide grid lines"), ("center", "Center grid lines"))
 
 
 def label(text, frame, size=11.0, color=None, bold=False):
@@ -124,16 +159,21 @@ def label(text, frame, size=11.0, color=None, bold=False):
 
 
 class Controller(NSObject):
-    """Owns the panel and the one piece of state that matters: applied or not."""
+    """Owns the panel and the one piece of state that matters: which mode is on."""
 
     def init(self):
         self = objc.super(Controller, self).init()
         if self is None:
             return None
-        self.applied = False
+        self.mode = None  # None, "hide" or "center"
         self.busy = False
         self.panel = None
-        self.switch = None
+        self.switches = {}
+        self.popup = None
+        self.subdivisions = saved_subdivisions()
+        self.color = saved_color()
+        self.well = None
+        self._color_timer = None
         self.status = None
         self._global_monitor = None
         self._local_monitor = None
@@ -172,7 +212,7 @@ class Controller(NSObject):
         dismiss_y = MARGIN
         status_y = dismiss_y + 32 + 12
         switch_y = status_y + STATUS_HEIGHT + 12
-        blurb_y = switch_y + 24 + 16
+        blurb_y = switch_y + 3 * 24 + 2 * 10 + 16
         height = blurb_y + blurb_height + MARGIN
 
         panel = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -201,18 +241,53 @@ class Controller(NSObject):
         blurb.setFrameOrigin_((MARGIN, blurb_y))
         content.addSubview_(blurb)
 
-        switch = NSSwitch.alloc().initWithFrame_(NSMakeRect(MARGIN, switch_y, 40, 24))
-        switch.setTarget_(self)
-        switch.setAction_(b"toggled:")
-        content.addSubview_(switch)
-        content.addSubview_(
-            label(
-                "Screenshot settings",
-                NSMakeRect(MARGIN + 52, switch_y + 2, 200, 20),
-                size=13.0,
-                bold=True,
+        for row, (mode, title) in enumerate(SWITCHES):
+            y = switch_y + (len(SWITCHES) - row) * 34
+            switch = NSSwitch.alloc().initWithFrame_(NSMakeRect(MARGIN, y, 40, 24))
+            switch.setTarget_(self)
+            switch.setAction_(b"toggled:")
+            content.addSubview_(switch)
+            self.switches[mode] = switch
+            content.addSubview_(
+                label(title, NSMakeRect(MARGIN + 52, y + 2, 134, 20), size=13.0, bold=True)
             )
+
+        # On the Center grid lines row, above the grid color row.
+        popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
+            NSMakeRect(MARGIN + 190, switch_y + 33, 150, 26), False
         )
+        for count in state.SUBDIVISIONS:
+            popup.addItemWithTitle_("%d subdivisions" % count)
+        popup.selectItemAtIndex_(state.SUBDIVISIONS.index(self.subdivisions))
+        popup.setTarget_(self)
+        popup.setAction_(b"picked:")
+        content.addSubview_(popup)
+        self.popup = popup
+
+        content.addSubview_(
+            label("Grid color:", NSMakeRect(MARGIN + 52, switch_y + 2, 90, 20), size=13.0)
+        )
+        well = NSColorWell.alloc().initWithFrame_(NSMakeRect(MARGIN + 142, switch_y, 44, 24))
+        well.setColor_(self.well_color())
+        well.setTarget_(self)
+        well.setAction_(b"colored:")
+        content.addSubview_(well)
+        self.well = well
+
+        mine = NSButton.alloc().initWithFrame_(NSMakeRect(MARGIN + 190, switch_y - 2, 100, 28))
+        mine.setTitle_("Use mine")
+        mine.setBezelStyle_(NSBezelStyleRounded)
+        mine.setTarget_(self)
+        mine.setAction_(b"useMine:")
+        content.addSubview_(mine)
+
+        # The Colors panel must not take the front away from Pixelmator Pro,
+        # nor hide because this app is never the active one.
+        colors = NSColorPanel.sharedColorPanel()
+        colors.setStyleMask_(colors.styleMask() | NSWindowStyleMaskNonactivatingPanel)
+        colors.setLevel_(NSFloatingWindowLevel)
+        colors.setHidesOnDeactivate_(False)
+        colors.setShowsAlpha_(False)
 
         status = label(
             "",
@@ -240,7 +315,6 @@ class Controller(NSObject):
         content.addSubview_(dismiss)
 
         self.panel = panel
-        self.switch = switch
         self.status = status
         panel.orderFrontRegardless()
         # The same automatic check every PixPro app makes when it opens: once a
@@ -263,18 +337,33 @@ class Controller(NSObject):
         """Set the status line from whichever thread is running."""
         self.performSelectorOnMainThread_withObject_waitUntilDone_(b"setStatus:", text, False)
 
+    @objc.python_method
+    def show(self):
+        """Set the switches to match the mode that is on."""
+        for mode, switch in self.switches.items():
+            switch.setState_(1 if mode == self.mode else 0)
+
+    @objc.python_method
+    def lock(self):
+        self.busy = True
+        for switch in self.switches.values():
+            switch.setEnabled_(False)
+        self.popup.setEnabled_(False)
+
     def finish_(self, args):
-        applied, message = args
-        self.applied = applied
+        mode, message = args
+        self.mode = mode
         self.busy = False
-        self.switch.setEnabled_(True)
-        self.switch.setState_(1 if applied else 0)
+        for switch in self.switches.values():
+            switch.setEnabled_(True)
+        self.popup.setEnabled_(True)
+        self.show()
         self.status.setStringValue_(message)
 
     @objc.python_method
-    def done(self, applied, message):
+    def done(self, mode, message):
         self.performSelectorOnMainThread_withObject_waitUntilDone_(
-            b"finish:", (applied, message), False
+            b"finish:", (mode, message), False
         )
 
     # ---- actions -------------------------------------------------------
@@ -285,19 +374,94 @@ class Controller(NSObject):
         problem = not_in_front()
         if problem:
             # Nothing is touched: the switch goes back to where it was.
-            self.switch.setState_(1 if self.applied else 0)
+            self.show()
             self.setStatus_(problem[1])
             return
-        wanted = bool(sender.state())
-        self.busy = True
-        self.switch.setEnabled_(False)
+        mode = next(m for m, s in self.switches.items() if s == sender)
+        wanted = mode if sender.state() else None
+        self.lock()
+        self.show_pending(wanted)
         self.setStatus_("Applying edited settings…" if wanted else "Restoring your settings…")
         threading.Thread(target=self._work, args=(wanted,), daemon=True).start()
+
+    @objc.python_method
+    def show_pending(self, wanted):
+        for mode, switch in self.switches.items():
+            switch.setState_(1 if mode == wanted else 0)
+
+    @objc.python_method
+    def well_color(self):
+        if not self.color:
+            return NSColor.grayColor()
+        return NSColor.colorWithSRGBRed_green_blue_alpha_(*self.color)
+
+    def colored_(self, sender):
+        """Remember the picked color, and apply it if Center is on."""
+        color = sender.color().colorUsingColorSpace_(NSColorSpace.sRGBColorSpace())
+        if color is None:
+            return
+        self.color = [
+            float(color.redComponent()),
+            float(color.greenComponent()),
+            float(color.blueComponent()),
+            1.0,
+        ]
+        NSUserDefaults.standardUserDefaults().setObject_forKey_(self.color, COLOR_KEY)
+        self.schedule_color()
+
+    def useMine_(self, sender):
+        self.color = None
+        NSUserDefaults.standardUserDefaults().removeObjectForKey_(COLOR_KEY)
+        self.well.deactivate()
+        self.well.setColor_(self.well_color())
+        self.schedule_color()
+
+    @objc.python_method
+    def schedule_color(self):
+        # The Colors panel reports every step of a drag, and each apply drives
+        # Pixelmator's Settings window, so wait for the choice to settle.
+        if self._color_timer is not None:
+            self._color_timer.invalidate()
+        self._color_timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            1.0, self, b"applyColor:", None, False
+        )
+
+    def applyColor_(self, _timer):
+        self._color_timer = None
+        if self.mode != "center" and not self.busy:
+            return
+        problem = None if self.busy else not_in_front()
+        if self.busy or problem:
+            if problem:
+                self.setStatus_(problem[1])
+            self.schedule_color()
+            return
+        self.lock()
+        self.setStatus_("Applying the grid color…")
+        threading.Thread(target=self._work, args=("center",), daemon=True).start()
+
+    def picked_(self, sender):
+        """Remember the subdivisions, and apply them if Center is on."""
+        if self.busy:
+            return
+        count = state.SUBDIVISIONS[sender.indexOfSelectedItem()]
+        if self.mode == "center":
+            problem = not_in_front()
+            if problem:
+                sender.selectItemAtIndex_(state.SUBDIVISIONS.index(self.subdivisions))
+                self.setStatus_(problem[1])
+                return
+        self.subdivisions = count
+        NSUserDefaults.standardUserDefaults().setInteger_forKey_(count, SUBDIVISIONS_KEY)
+        if self.mode == "center":
+            self.lock()
+            self.setStatus_("Applying %d subdivisions…" % count)
+            threading.Thread(target=self._work, args=("center",), daemon=True).start()
 
     def dismiss_(self, sender):
         if self.busy:
             return
-        if self.applied:
+        if self.mode:
             problem = not_in_front()
             # Restoring drives Pixelmator, so it must be in front. With no
             # Pixelmator open there is nothing to drive: quitting then leaves
@@ -308,8 +472,7 @@ class Controller(NSObject):
             if problem:
                 NSApp().terminate_(self)
                 return
-            self.busy = True
-            self.switch.setEnabled_(False)
+            self.lock()
             self.setStatus_("Restoring your settings…")
             threading.Thread(target=self._quit_after_restore, daemon=True).start()
         else:
@@ -320,11 +483,12 @@ class Controller(NSObject):
         return False
 
     def hotkey_(self, _sender):
-        """Flip the switch as if it had been clicked."""
+        """Flip Hide grid lines as if it had been clicked."""
         if self.busy:
             return
-        self.switch.setState_(0 if self.switch.state() else 1)
-        self.toggled_(self.switch)
+        switch = self.switches["hide"]
+        switch.setState_(0 if switch.state() else 1)
+        self.toggled_(switch)
 
     @objc.python_method
     def install_hotkey(self):
@@ -371,21 +535,28 @@ class Controller(NSObject):
         try:
             if wanted:
                 with Settings() as settings:
-                    original = settings.read()
-                    state.save_snapshot(original)
-                    settings.write(state.EDITED)
-                self.done(True, "Edited settings applied to %s." % _app_name(original))
+                    current = settings.read()
+                    # Going from one switch to the other keeps the first
+                    # snapshot: that one holds the user's own settings.
+                    original = state.load_snapshot()
+                    if not original:
+                        original = current
+                        state.save_snapshot(original)
+                    settings.write(
+                        state.changes(current, original, wanted, self.subdivisions, self.color)
+                    )
+                self.done(wanted, "%s on in %s." % (dict(SWITCHES)[wanted], _app_name(original)))
             else:
                 restored = self._restore()
-                self.done(False, "Your settings restored%s." % restored)
+                self.done(None, "Your settings restored%s." % restored)
         except PixelmatorError as error:
             # A failed restore leaves the snapshot on disk, so the switch stays
             # on to show the settings really are still applied, and the status
             # says how to finish the job rather than leaving it looking done.
-            self.done(self.applied, self._trouble(wanted, str(error)))
+            self.done(self.mode, self._trouble(wanted, str(error)))
         except Exception:
             traceback.print_exc()
-            self.done(self.applied, self._trouble(wanted, "Unexpected error, see Console."))
+            self.done(self.mode, self._trouble(wanted, "Unexpected error, see Console."))
 
     @objc.python_method
     def _trouble(self, wanted, message):
@@ -415,16 +586,16 @@ class Controller(NSObject):
         try:
             self._restore()
         except PixelmatorError as error:
-            self.done(True, self._trouble(False, str(error)))
+            self.done(self.mode, self._trouble(False, str(error)))
             return
         except Exception:
             traceback.print_exc()
-            self.done(True, self._trouble(False, "Unexpected error, see Console."))
+            self.done(self.mode, self._trouble(False, "Unexpected error, see Console."))
             return
         self.performSelectorOnMainThread_withObject_waitUntilDone_(b"quit:", None, True)
 
     def quit_(self, _sender):
-        self.applied = False
+        self.mode = None
         NSApp().terminate_(self)
 
     # ---- availability --------------------------------------------------
@@ -435,7 +606,7 @@ class Controller(NSObject):
         Only the two idle messages are replaced, so a result or an error from
         an action is never overwritten.
         """
-        if self.busy or self.applied:
+        if self.busy or self.mode:
             return
         shown = str(self.status.stringValue())
         if shown not in ("Ready.", NONE_OPEN):
@@ -456,16 +627,15 @@ class Controller(NSObject):
         if not state.load_snapshot():
             self.setStatus_("Ready.")
             return
-        self.busy = True
-        self.switch.setEnabled_(False)
+        self.lock()
         self.setStatus_("Putting settings back from an interrupted session…")
 
         def work():
             try:
                 self._restore()
-                self.done(False, "Settings from an interrupted session were put back.")
+                self.done(None, "Settings from an interrupted session were put back.")
             except PixelmatorError as error:
-                self.done(False, str(error))
+                self.done(None, str(error))
 
         threading.Thread(target=work, daemon=True).start()
 

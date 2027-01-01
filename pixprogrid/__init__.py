@@ -1,3 +1,3 @@
-"""PixProGrid — temporarily makes Pixelmator Pro's grid invisible for screenshots."""
+"""PixProGrid — temporarily hides or centers Pixelmator Pro's grid."""
 
-VERSION = "1.6.0"
+VERSION = "1.9.0"

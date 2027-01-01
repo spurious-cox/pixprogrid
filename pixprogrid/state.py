@@ -1,4 +1,4 @@
-"""The edited settings, and the snapshot that undoes them — v1.1.0
+"""The edited settings, and the snapshot that undoes them — v1.9.0
 
 The snapshot is written to disk before anything is changed. If PixProGrid is
 force-quit, crashes, or the Mac restarts while the edited settings are applied,
@@ -28,6 +28,32 @@ EDITED = {
 }
 
 KEYS = tuple(EDITED)
+
+# Center grid lines: a line every 10% lands one on the exact middle of any
+# canvas, across and down. The checkerboard stays the user's own, and so does
+# the grid color unless one is picked in the panel.
+CENTERED = {
+    "ruler_units": "Percent",
+    "gridline_every": "10",
+    "gridline_units": "Percent",
+    "subdivisions": "1",
+}
+
+MODES = {"hide": EDITED, "center": CENTERED}
+
+# The subdivision counts offered for Center grid lines. The 10% lines are main
+# gridlines, so the center line is there whichever is picked.
+SUBDIVISIONS = (2, 4, 6, 8, 10)
+
+
+def changes(current, original, mode, subdivisions=SUBDIVISIONS[0], color=None):
+    """What to write to get from `current` to `mode`, on top of `original`."""
+    wanted = dict(original, **MODES[mode])
+    if mode == "center":
+        wanted["subdivisions"] = str(subdivisions)
+        if color:
+            wanted["grid_color"] = list(color)
+    return {k: wanted[k] for k in mismatches(current, wanted)}
 
 
 def support_dir():

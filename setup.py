@@ -1,4 +1,4 @@
-"""py2app build for PixProGrid.app — v1.4.0
+"""py2app build for PixProGrid.app — v1.9.0
 
     ./venv/bin/python setup.py py2app
     cp -R dist/PixProGrid.app /Applications/
@@ -24,8 +24,8 @@ OPTIONS = {
         "CFBundleName": "PixProGrid",
         "CFBundleDisplayName": "PixProGrid",
         "CFBundleIdentifier": "com.timmccoy.pixprogrid",
-        "CFBundleShortVersionString": "1.6.0",
-        "CFBundleVersion": "1.6.0",
+        "CFBundleShortVersionString": "1.9.0",
+        "CFBundleVersion": "1.9.0",
         "LSMinimumSystemVersion": "13.0",
         "NSHighResolutionCapable": True,
         # A floating utility panel, not an app to switch to: no Dock icon and
@@ -33,7 +33,7 @@ OPTIONS = {
         "LSUIElement": True,
         "NSHumanReadableCopyright": "Copyright © 2026 Tim McCoy. All rights reserved.",
         "CFBundleGetInfoString":
-            "PixProGrid — hides Pixelmator Pro's grid for screenshots without switching it off.",
+            "PixProGrid — hides or centers Pixelmator Pro's grid.",
     },
 }
 

@@ -1,7 +1,9 @@
-# PixProGrid 1.6.0
+# PixProGrid 1.9.0
 
 Makes Pixelmator Pro's grid invisible without switching it off, so the canvas
 can be screen-grabbed cleanly while the tools that need a grid keep working.
+A second switch centers the grid, with lines crossing at the exact middle of
+the canvas.
 
 ### [⬇︎ Download the latest release](https://github.com/spurious-cox/pixprogrid/releases/latest)
 
@@ -31,7 +33,7 @@ on is the way around both.
 
 1. Launch PixProGrid. There is no Dock icon and no menu bar — the panel is the
    app. The first run needs Accessibility access (below).
-2. Flip the switch **on**. Your own settings are snapshotted first, then the
+2. Flip **Hide grid lines** on. Your own settings are snapshotted first, then the
    screenshot settings are applied; the status line reports what happened.
 3. Take the screen grab.
 4. Flip the switch **off** to put your settings back, or click **Dismiss** to
@@ -39,7 +41,19 @@ on is the way around both.
    The switch, the shortcut and Dismiss only act while Pixelmator Pro is the
    front app; otherwise they say so and change nothing.
 
-## What the switch changes
+## Center grid lines
+
+Flip **Center grid lines** on for a gridline every 10%,
+which puts a line through the exact center of any canvas, across and down.
+The pop-up beside it picks 2, 4, 6, 8 or 10 subdivisions (2 gives a line every
+5%, 10 every 1%). **Grid color** picks the color of the gridlines, which helps
+if the subdivisions are hard to see; Pixelmator Pro has one color for gridlines
+and subdivisions, so they can't differ. **Use mine** goes back to your own
+color. Your choices are remembered, and your checkerboard is left as it is. Show the grid in
+Pixelmator Pro to see it. Only one of the two switches is on at a time, and
+turning it off restores your own settings.
+
+## What Hide grid lines changes
 
 The grid is set to one gridline every 100% with a single subdivision, which
 leaves gridlines only on the canvas edges, and its color to light gray. The
